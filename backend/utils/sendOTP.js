@@ -8,4 +8,13 @@ const sendOTP = async (email, otp) => {
       pass: process.env.EMAIL_PASS,
     },
   });
+
+  await transporter.sendMail({
+    from: process.env.EMAIL_USER,
+    to: email,
+    subject: "your OTP for registration",
+    html: `<p> Your OTP for registration is <b>${otp}<b></p>`,
+  });
 };
+
+export default sendOTP;
