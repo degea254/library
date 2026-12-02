@@ -3,6 +3,7 @@ import User from "../models/User.js";
 import sendOTP from "../utils/sendOTP.js";
 import bcrypt from "bcrypt";
 import { v4 as uuidv4 } from "uuid";
+import jwt from "jsonwebtoken";
 
 //registration and sending otp to email
 export const registerUser = async (req, res) => {
@@ -111,7 +112,7 @@ export async function verifyOTP(req, res) {
 //step 3 complete profile after otp verification
 export async function completeProfile(req, res) {
   try {
-    const { email, department, stream, semester, year, rollNo } = req.body;
+    const { email, department, stream, semester, year, rollNumber } = req.body;
 
     if (!email)
       return res.status(400).json({
@@ -135,7 +136,7 @@ export async function completeProfile(req, res) {
       stream,
       semester,
       year,
-      rollNo,
+      rollNumber,
       isProfileComplete: true,
     });
 
@@ -148,6 +149,172 @@ export async function completeProfile(req, res) {
     console.error("Error completing profile ", error);
     res.status(500).json({
       message: "Error completing profile",
+      error: error.message,
+    });
+  }
+}
+
+//login as a student
+export async function loginuser(req, res) {
+  try {
+    const { email, password } = req.body;
+
+    if (!email || !password) {
+      return res.status(400).json({
+        message: "Email and password are required",
+        success: false,
+      });
+    }
+
+    const user = await User.findOne({ email });
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "user not found",
+      });
+    }
+
+    if (!user.isVerified) {
+      return res.status(400).json({
+        success: false,
+        message: " please verify your email with otp before loggin in ",
+      });
+    }
+
+    if (!(await bcrypt.compare(password, user.password))) {
+      return res.status(400).json({
+        success: false,
+        message: " Invalid credentials",
+      });
+    }
+
+    const token = jwt.sign(
+      {
+        id: user._id,
+        role: user.role,
+      },
+      process.env.JWT_SECRET,
+      { expiresIn: "7d" },
+    );
+
+    const { password: _, ...userResponse } = user.toObject();
+
+    return res.status(200).json({
+      success: true,
+      message: "Login successful",
+      token,
+      user: userResponse,
+    });
+  } catch (error) {
+    console.error("Error logging in user", error);
+    return res.status(500).json({
+      success: false,
+      message: "Error logging in",
+    });
+  }
+}
+
+//get current  user details
+
+export async function getProfile(req, res) {
+  try {
+    const user = await User.findById(req.user.id).select("-password");
+
+    if (!user) {
+      return res.status(404).json({
+        message: "User notfound",
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      user,
+    });
+  } catch (error) {
+    console.error("Error fetching profile ", error);
+
+    res.status(500).json({
+      message: " Error fetching profile",
+      error: error.message,
+    });
+  }
+}
+
+//update user profile
+export async function updateProfile(req, res) {
+  try {
+    const {
+      name,
+      email,
+      phone,
+      department,
+      stream,
+      semester,
+      academicYear,
+      rollNumber,
+    } = req.body;
+
+    const user = await User.findById(req.user.id);
+
+    if (!user) {
+      return res.status(404).json({
+        message: " user not found",
+      });
+    }
+
+    if (email) {
+      const normalizedEmail = email.toLowerCase();
+
+      if (normalizedEmail !== user.email.toLowerCase()) {
+        if (user.role == "user") {
+          return res.status(400).json({
+            message: "Students are not allowed to chenge their email address",
+          });
+        }
+
+        if (
+          await User.findOne({ email: normalizedEmail, _id: { $ne: user._id } })
+        ) {
+          return res.status(400).json({
+            message: "Email already in use by another user ",
+          });
+        }
+
+        user.email = normalizedEmail;
+      }
+    }
+
+    if (phone) {
+      const cleanPhone = phone.toString().replace(/\D/g, "");
+
+      if (cleanPhone.length !== 10) {
+        return res.status(400).json({
+          message: "mobile number must be exactly 10 digits long",
+        });
+      }
+      user.phone = cleanPhone;
+    }
+
+    if (name) user.name = name;
+    if (department) user.department = department;
+    if (stream) user.stream = stream;
+    if (semester) user.semester = semester;
+    if (academicYear) user.academicYear = academicYear;
+    if (rollNumber) user.rollNo = rollNumber;
+
+    await user.save();
+
+    res.status(200).json({
+      success: true,
+      message: "Profile updated successfully",
+      user,
+    });
+  } catch (error) {
+    console.error("Error updating profile ", error);
+    res.status(500).json({
+      success: false,
+      message: "Error updating profile",
       error: error.message,
     });
   }
